@@ -10,6 +10,12 @@ import type {
   Theme,
   Bookmark,
 } from '../types';
+import {
+  aoCreateNote,
+  aoUpdateNote,
+  aoDeleteNote,
+  aoSaveFolders,
+} from '../lib/ao';
 
 interface AppState {
   // Notes
@@ -42,6 +48,12 @@ interface AppState {
   // Recent notes
   recentNoteIds: string[];
 
+  // AO / Arweave
+  aoProcessId: string | null;
+  walletAddress: string | null;
+  aoSyncing: boolean;
+  aoError: string | null;
+
   // Actions
   createNote: (folder?: string) => Note;
   updateNote: (id: string, updates: Partial<Note>) => void;
@@ -73,6 +85,13 @@ interface AppState {
   isBookmarked: (noteId: string) => boolean;
 
   renameNote: (id: string, newTitle: string) => void;
+
+  // AO actions
+  setAoProcessId: (id: string | null) => void;
+  setWalletAddress: (addr: string | null) => void;
+  loadNotesFromAO: (notes: Note[], folders: Folder[]) => void;
+  setAoSyncing: (v: boolean) => void;
+  setAoError: (e: string | null) => void;
 }
 
 function generateId(): string {
@@ -327,6 +346,12 @@ export const useAppStore = create<AppState>()(
       bookmarks: [],
       recentNoteIds: ['welcome', 'getting-started', 'markdown-guide'],
 
+      // AO / Arweave
+      aoProcessId: null,
+      walletAddress: null,
+      aoSyncing: false,
+      aoError: null,
+
       createNote: (folder = '/') => {
         const id = generateId();
         const title = 'Untitled';
@@ -348,6 +373,9 @@ export const useAppStore = create<AppState>()(
           activeNoteId: id,
           recentNoteIds: [id, ...state.recentNoteIds.slice(0, 19)],
         }));
+        // Persist to AO if connected
+        const pid = get().aoProcessId;
+        if (pid) aoCreateNote(pid, note).catch(console.error);
         return note;
       },
 
@@ -361,6 +389,9 @@ export const useAppStore = create<AppState>()(
               ? { ...tab, title: updatedNote.title, isDirty: true }
               : tab
           );
+          // Persist to AO if connected (debounced by the caller for content changes)
+          const pid = get().aoProcessId;
+          if (pid) aoUpdateNote(pid, { id, ...updates }).catch(console.error);
           return {
             notes: { ...state.notes, [id]: updatedNote },
             tabs,
@@ -369,6 +400,9 @@ export const useAppStore = create<AppState>()(
       },
 
       deleteNote: (id) => {
+        // Persist to AO first
+        const pid = get().aoProcessId;
+        if (pid) aoDeleteNote(pid, id).catch(console.error);
         set((state) => {
           const newNotes = { ...state.notes };
           delete newNotes[id];
@@ -435,12 +469,15 @@ export const useAppStore = create<AppState>()(
       createFolder: (name, parentPath = '/') => {
         const id = generateId();
         const path = parentPath === '/' ? `/${name}` : `${parentPath}/${name}`;
-        set((state) => ({
-          folders: {
+        set((state) => {
+          const newFolders = {
             ...state.folders,
             [id]: { id, name, path, parentPath, isExpanded: false },
-          },
-        }));
+          };
+          const pid = get().aoProcessId;
+          if (pid) aoSaveFolders(pid, newFolders).catch(console.error);
+          return { folders: newFolders };
+        });
       },
 
       deleteFolder: (id) => {
@@ -454,6 +491,8 @@ export const useAppStore = create<AppState>()(
               delete newFolders[f.id];
             }
           });
+          const pid = get().aoProcessId;
+          if (pid) aoSaveFolders(pid, newFolders).catch(console.error);
           return { folders: newFolders };
         });
       },
@@ -524,8 +563,33 @@ export const useAppStore = create<AppState>()(
           const tabs = state.tabs.map((tab) =>
             tab.noteId === id ? { ...tab, title: newTitle } : tab
           );
+          const pid = get().aoProcessId;
+          if (pid) aoUpdateNote(pid, { id, title: newTitle }).catch(console.error);
           return { notes: { ...state.notes, [id]: updatedNote }, tabs };
         });
+      },
+
+      // ── AO / Arweave actions ────────────────────────────────────────────────
+      setAoProcessId: (id) => set({ aoProcessId: id }),
+      setWalletAddress: (addr) => set({ walletAddress: addr }),
+      setAoSyncing: (v) => set({ aoSyncing: v }),
+      setAoError: (e) => set({ aoError: e }),
+
+      loadNotesFromAO: (notes, folders) => {
+        const notesMap: Record<string, Note> = {};
+        notes.forEach((n) => { notesMap[n.id] = n; });
+        const foldersFromAO: Record<string, Folder> = {};
+        folders.forEach((f) => { foldersFromAO[f.id] = f; });
+        // Keep the root folder if not provided
+        if (!foldersFromAO['root']) {
+          foldersFromAO['root'] = {
+            id: 'root', name: 'Vault', path: '/', parentPath: '', isExpanded: true,
+          };
+        }
+        set((state) => ({
+          notes: Object.keys(notesMap).length > 0 ? notesMap : state.notes,
+          folders: Object.keys(foldersFromAO).length > 0 ? foldersFromAO : state.folders,
+        }));
       },
     }),
     {
@@ -539,6 +603,8 @@ export const useAppStore = create<AppState>()(
         leftSidebarWidth: state.leftSidebarWidth,
         rightSidebarWidth: state.rightSidebarWidth,
         editorMode: state.editorMode,
+        aoProcessId: state.aoProcessId,
+        walletAddress: state.walletAddress,
       }),
     }
   )

@@ -4,6 +4,7 @@ import { FileExplorer } from './FileExplorer';
 import { SearchPanel } from './SearchPanel';
 import { TagsPanel } from './TagsPanel';
 import { BookmarksPanel } from './BookmarksPanel';
+import { WalletConnect } from '../Wallet/WalletConnect';
 import type { PanelView } from '../../types';
 
 const PANEL_ICONS: { view: PanelView; icon: React.ReactNode; label: string }[] = [
@@ -60,13 +61,17 @@ export function LeftSidebar() {
         )}
       </div>
 
-      {/* Panel content */}
+      {/* Panel content + Wallet */}
       {leftSidebarOpen && (
-        <div className="flex-1 min-w-0 overflow-hidden">
-          {leftPanelView === 'explorer' && <FileExplorer />}
-          {leftPanelView === 'search' && <SearchPanel />}
-          {leftPanelView === 'tags' && <TagsPanel />}
-          {leftPanelView === 'bookmarks' && <BookmarksPanel />}
+        <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
+          <div className="flex-1 min-h-0 overflow-hidden">
+            {leftPanelView === 'explorer' && <FileExplorer />}
+            {leftPanelView === 'search' && <SearchPanel />}
+            {leftPanelView === 'tags' && <TagsPanel />}
+            {leftPanelView === 'bookmarks' && <BookmarksPanel />}
+          </div>
+          {/* Wallet connect at the bottom of sidebar */}
+          <WalletConnect />
         </div>
       )}
     </div>
